@@ -1,2 +1,66 @@
-schedule:
-  - cron: "*/15 * * * *"
+name: Collect Gold Price
+
+# Triggered via push or external cron (Cron-job.org via workflow_dispatch API)
+# for precise execution timing without GitHub Actions scheduling delays.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "collector.py"
+      - "requirements.txt"
+      - ".github/workflows/collect-gold-price.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: collect-gold-price
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check secrets are configured
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.SERVICEACCOUNT }}
+        run: |
+          missing=0
+          if [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing GitHub secret: SERVICEACCOUNT"
+            missing=1
+          fi
+          if [ "$missing" -eq 1 ]; then
+            echo ""
+            echo "Add secrets under: Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+          echo "Both Firebase secrets are set."
+
+      - name: Restore Firebase credentials
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.SERVICEACCOUNT }}
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT" > serviceAccount.json
+
+
+      - name: Run collector
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python collector.py
+
